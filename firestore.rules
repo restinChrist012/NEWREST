@@ -1,0 +1,82 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Helper Functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    function isAdmin() {
+      return isAuthenticated() &&
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+          (request.auth.token.email == "allplaces91@gmail.com" && request.auth.token.email_verified == true));
+    }
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt']) &&
+             data.uid is string && data.email is string && data.displayName is string &&
+             data.role in ['user', 'admin'] && data.createdAt is number;
+    }
+    function isValidPrayerRequest(data) {
+      return data.keys().hasAll(['name', 'title', 'content', 'isPublic', 'status', 'createdAt']) &&
+             data.name is string && data.title is string && data.content is string &&
+             data.isPublic is bool && data.status in ['waiting', 'in-progress', 'done'] &&
+             data.createdAt is number;
+    }
+    function isValidPrayerReservation(data) {
+      return data.keys().hasAll(['name', 'contact', 'date', 'time', 'method', 'content', 'status', 'createdAt']) &&
+             data.name is string && data.contact is string && data.date is string &&
+             data.time is string && data.method in ['online', 'silent'] &&
+             data.content is string && data.status in ['booked', 'done', 'cancelled'] &&
+             data.createdAt is number;
+    }
+    function isValidTestimony(data) {
+      return data.keys().hasAll(['uid', 'authorName', 'title', 'content', 'createdAt']) &&
+             data.uid is string && data.authorName is string && data.title is string &&
+             data.content is string && data.createdAt is number;
+    }
+    function isValidMeditation(data) {
+      return data.keys().hasAll(['title', 'verse', 'content', 'author', 'createdAt']) &&
+             data.title is string && data.verse is string && data.content is string &&
+             data.author is string && data.createdAt is number;
+    }
+
+    // User Profiles
+    match /users/{uid} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isOwner(uid) && isValidUser(request.resource.data) && request.resource.data.role == 'user';
+      allow update: if isAdmin() || (isOwner(uid) && isValidUser(request.resource.data) && request.resource.data.role == resource.data.role);
+    }
+
+    // Prayer Requests
+    match /prayerRequests/{requestId} {
+      allow read: if isAdmin() || (resource.data.isPublic == true) || (isAuthenticated() && resource.data.uid == request.auth.uid);
+      allow create: if isValidPrayerRequest(request.resource.data);
+      allow update: if isAdmin() || (isAuthenticated() && resource.data.uid == request.auth.uid && isValidPrayerRequest(request.resource.data));
+      allow delete: if isAdmin();
+    }
+
+    // Prayer Reservations
+    match /prayerReservations/{reservationId} {
+      allow read: if isAdmin() || (isAuthenticated() && resource.data.uid == request.auth.uid);
+      allow create: if isValidPrayerReservation(request.resource.data);
+      allow update: if isAdmin() || (isAuthenticated() && resource.data.uid == request.auth.uid && isValidPrayerReservation(request.resource.data));
+      allow delete: if isAdmin();
+    }
+
+    // Testimonies
+    match /testimonies/{testimonyId} {
+      allow read: if true;
+      allow create: if isAuthenticated() && isValidTestimony(request.resource.data) && request.resource.data.uid == request.auth.uid;
+      allow update: if isAdmin() || (isAuthenticated() && resource.data.uid == request.auth.uid && isValidTestimony(request.resource.data));
+      allow delete: if isAdmin();
+    }
+
+    // Meditations
+    match /meditations/{meditationId} {
+      allow read: if true;
+      allow write: if isAdmin() && isValidMeditation(request.resource.data);
+    }
+  }
+}
